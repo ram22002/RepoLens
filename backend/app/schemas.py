@@ -46,6 +46,10 @@ class SavedRepositoryCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
 
 
+class SavedRepositoryUpdate(BaseModel):
+    notes: str | None = Field(default=None, max_length=2000)
+
+
 class SavedRepositoryOut(BaseModel):
     id: int
     owner: str

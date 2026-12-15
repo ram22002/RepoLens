@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import SavedRepository, User
 from app.routers.auth import get_current_user
-from app.schemas import SavedRepositoryCreate, SavedRepositoryOut
+from app.schemas import SavedRepositoryCreate, SavedRepositoryOut, SavedRepositoryUpdate
 
 router = APIRouter(prefix="/api/saved", tags=["saved"])
 
@@ -76,6 +76,38 @@ def save_repository(
         db.commit()
         db.refresh(row)
 
+    return SavedRepositoryOut(
+        id=row.id,
+        owner=row.owner,
+        repo_name=row.repo_name,
+        full_name=row.full_name,
+        description=row.description,
+        language=row.language,
+        stars=row.stars,
+        health_score=row.health_score,
+        notes=row.notes,
+        created_at=row.created_at,
+    )
+
+
+@router.patch("/{saved_id}", response_model=SavedRepositoryOut)
+def update_saved_repository(
+    saved_id: int,
+    payload: SavedRepositoryUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SavedRepositoryOut:
+    row = db.scalar(
+        select(SavedRepository).where(
+            SavedRepository.id == saved_id,
+            SavedRepository.user_id == user.id,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Saved repository not found")
+    row.notes = payload.notes
+    db.commit()
+    db.refresh(row)
     return SavedRepositoryOut(
         id=row.id,
         owner=row.owner,

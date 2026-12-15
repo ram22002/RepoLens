@@ -1,10 +1,18 @@
 import asyncio
+import hashlib
+import json
+import time
 from datetime import datetime, timezone
 from typing import Any
 import httpx
 
 from app.config import get_settings
 from app.schemas import RateLimitInfo
+
+# ponytail: bounded in-process TTL cache; swap for Redis if horizontally scaled
+_CACHE: dict[str, tuple[float, Any, RateLimitInfo]] = {}
+_CACHE_TTL_SECONDS = 120.0
+_CACHE_MAX_ENTRIES = 256
 
 
 class GitHubAPIError(Exception):
@@ -77,6 +85,15 @@ class GitHubClient:
         retry_on_202: bool = False,
         accept: str = "application/vnd.github+json",
     ) -> Any:
+        cache_key = None
+        if self.transport is None:
+            tok_hash = hashlib.sha256((self.token or "anon").encode("utf-8")).hexdigest()[:12]
+            cache_key = f"{tok_hash}:{path}:{json.dumps(params or {}, sort_keys=True)}"
+            cached = _CACHE.get(cache_key)
+            if cached and cached[0] > time.monotonic():
+                self.last_rate_limit = cached[2]
+                return cached[1]
+
         async with self._client() as client:
             attempts = 3 if retry_on_202 else 1
             for attempt in range(attempts):
@@ -122,7 +139,12 @@ class GitHubClient:
                 if resp.status_code == 204 or not resp.content:
                     return None
 
-                return resp.json()
+                payload = resp.json()
+                if cache_key is not None:
+                    if len(_CACHE) >= _CACHE_MAX_ENTRIES:
+                        _CACHE.clear()
+                    _CACHE[cache_key] = (time.monotonic() + _CACHE_TTL_SECONDS, payload, self.last_rate_limit)
+                return payload
 
         return None
 
