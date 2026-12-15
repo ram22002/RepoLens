@@ -5,9 +5,11 @@ from app.services.analytics import (
     build_commit_analytics,
     build_contributor_analytics,
     build_documentation_report,
+    build_engineering_insights,
     build_issue_analytics,
     build_languages,
     build_pr_analytics,
+    build_release_analytics,
     compute_health_score,
 )
 from app.services.export import export_analytics_csv, export_analytics_pdf
@@ -122,3 +124,43 @@ def test_health_score_and_exports():
     pdf_bytes = export_analytics_pdf(full)
     assert pdf_bytes.startswith(b"%PDF-1.4")
     assert b"%%EOF" in pdf_bytes
+
+
+def test_releases_and_engineering_insights():
+    now_iso = datetime.now(timezone.utc).isoformat()
+    overview = RepoOverview(
+        full_name="acme/repolens",
+        owner="acme",
+        name="repolens",
+        html_url="https://github.com/acme/repolens",
+        default_branch="main",
+        language="Python",
+        license_name="MIT",
+        stars=100,
+        forks=10,
+        watchers=5,
+        open_issues_count=2,
+        size_kb=500,
+        is_fork=False,
+        archived=False,
+        created_at=now_iso,
+        updated_at=now_iso,
+        pushed_at=now_iso,
+    )
+    releases = build_release_analytics(
+        [{"tag_name": "v2.1.0", "name": "v2.1.0", "published_at": now_iso, "prerelease": False, "html_url": "u"}]
+    )
+    assert releases.latest_tag == "v2.1.0"
+    assert releases.days_since_last_release == 0
+
+    commits = build_commit_analytics([{"week": int(datetime.now(timezone.utc).timestamp()), "total": 12}], [])
+    contribs = build_contributor_analytics(
+        [{"login": "solo", "contributions": 90, "html_url": "u"}, {"login": "helper", "contributions": 10, "html_url": "u"}]
+    )
+    issues = build_issue_analytics([], 2)
+    prs = build_pr_analytics([])
+    docs = build_documentation_report("# Test", [{"name": "README.md"}], [], "MIT")
+    insights = build_engineering_insights(overview, commits, contribs, issues, prs, releases, docs)
+    ids = {i.id for i in insights}
+    assert "bus-factor-risk" in ids
+    assert "release-active" in ids

@@ -108,10 +108,30 @@ def test_health_and_auth_me(client):
     r = client.get("/api/health")
     assert r.status_code == 200
     assert r.json()["status"] == "ok"
+    assert r.headers.get("x-content-type-options") == "nosniff"
+    assert r.headers.get("x-frame-options") == "DENY"
 
     me = client.get("/api/auth/me")
     assert me.status_code == 200
     assert me.json()["authenticated"] is False
+
+
+def test_rate_limit_error_handling(client, monkeypatch):
+    def _rate_limited(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            429,
+            headers={"x-ratelimit-limit": "60", "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1893456000"},
+            json={"message": "API rate limit exceeded"},
+        )
+
+    monkeypatch.setattr(
+        repos_router,
+        "_github_client_for_user",
+        lambda _user: GitHubClient(transport=httpx.MockTransport(_rate_limited)),
+    )
+    res = client.get("/api/repos/search?q=fastapi")
+    assert res.status_code == 429
+    assert "rate limit" in res.json()["detail"].lower()
 
 
 def test_search_analytics_compare_and_export(client, monkeypatch):
@@ -173,6 +193,10 @@ def test_saved_repos_and_preferences_require_auth_and_crud(client):
     listed = client.get("/api/saved")
     assert listed.status_code == 200
     assert len(listed.json()) == 1
+
+    patched = client.patch(f"/api/saved/{saved_id}", json={"notes": "Core framework"})
+    assert patched.status_code == 200
+    assert patched.json()["notes"] == "Core framework"
 
     deleted = client.delete(f"/api/saved/{saved_id}")
     assert deleted.status_code == 204
