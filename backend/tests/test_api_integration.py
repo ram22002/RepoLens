@@ -61,6 +61,12 @@ def _mock_github_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, headers=headers, json=[])
     if path.startswith("/repos/") and path.endswith("/pulls"):
         return httpx.Response(200, headers=headers, json=[])
+    if path.startswith("/repos/") and path.endswith("/releases"):
+        return httpx.Response(
+            200,
+            headers=headers,
+            json=[{"tag_name": "v1.0.0", "name": "v1.0.0", "published_at": now_iso, "prerelease": False, "html_url": "https://github.com/vercel/next.js/releases/tag/v1.0.0"}],
+        )
     if path.startswith("/repos/") and path.endswith("/readme"):
         return httpx.Response(200, headers=headers, text="# Sample\n## Installation\nnpm i\n## Usage\nrun")
     if path.startswith("/repos/") and path.endswith("/contents/.github"):

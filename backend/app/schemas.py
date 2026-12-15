@@ -241,6 +241,30 @@ class HealthScoreReport(BaseModel):
     recommendations: list[str]
 
 
+class ReleaseItem(BaseModel):
+    tag_name: str
+    name: str
+    published_at: str
+    prerelease: bool = False
+    html_url: str
+
+
+class ReleaseAnalytics(BaseModel):
+    total_releases_sampled: int
+    latest_tag: str | None = None
+    latest_published_at: str | None = None
+    days_since_last_release: int | None = None
+    recent_releases: list[ReleaseItem] = []
+
+
+class RepoInsight(BaseModel):
+    id: str
+    severity: Literal["positive", "advisory", "risk"]
+    category: str
+    title: str
+    summary: str
+
+
 class FullRepoAnalytics(BaseModel):
     overview: RepoOverview
     languages: list[LanguageItem]
@@ -248,6 +272,8 @@ class FullRepoAnalytics(BaseModel):
     contributors: ContributorAnalytics
     issues: IssueAnalytics
     pull_requests: PullRequestAnalytics
+    releases: ReleaseAnalytics = ReleaseAnalytics(total_releases_sampled=0)
+    insights: list[RepoInsight] = []
     documentation: DocumentationReport
     health: HealthScoreReport
     rate_limit: RateLimitInfo

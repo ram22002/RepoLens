@@ -211,6 +211,30 @@ export interface HealthScoreReport {
   recommendations: string[];
 }
 
+export interface ReleaseItem {
+  tag_name: string;
+  name: string;
+  published_at: string;
+  prerelease: boolean;
+  html_url: string;
+}
+
+export interface ReleaseAnalytics {
+  total_releases_sampled: number;
+  latest_tag: string | null;
+  latest_published_at: string | null;
+  days_since_last_release: number | null;
+  recent_releases: ReleaseItem[];
+}
+
+export interface RepoInsight {
+  id: string;
+  severity: "positive" | "advisory" | "risk";
+  category: string;
+  title: string;
+  summary: string;
+}
+
 export interface FullRepoAnalytics {
   overview: RepoOverview;
   languages: LanguageItem[];
@@ -218,6 +242,8 @@ export interface FullRepoAnalytics {
   contributors: ContributorAnalytics;
   issues: IssueAnalytics;
   pull_requests: PullRequestAnalytics;
+  releases: ReleaseAnalytics;
+  insights: RepoInsight[];
   documentation: DocumentationReport;
   health: HealthScoreReport;
   rate_limit: RateLimitInfo;

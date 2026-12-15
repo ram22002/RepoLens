@@ -22,7 +22,10 @@ from app.schemas import (
     PullRequestAnalytics,
     PullRequestItem,
     RecentCommitItem,
+    ReleaseAnalytics,
+    ReleaseItem,
     RepoComparisonEntry,
+    RepoInsight,
     RepoOverview,
     RepoSearchItem,
     RepoSearchResponse,
@@ -512,6 +515,149 @@ def compute_health_score(
     )
 
 
+def build_release_analytics(raw_releases: list[dict[str, Any]] | None) -> ReleaseAnalytics:
+    items: list[ReleaseItem] = []
+    safe_list = raw_releases if isinstance(raw_releases, list) else []
+    for r in safe_list[:10]:
+        if r.get("draft"):
+            continue
+        items.append(
+            ReleaseItem(
+                tag_name=r.get("tag_name") or "",
+                name=r.get("name") or r.get("tag_name") or "Release",
+                published_at=r.get("published_at") or r.get("created_at") or "",
+                prerelease=bool(r.get("prerelease", False)),
+                html_url=r.get("html_url") or "",
+            )
+        )
+    latest = items[0] if items else None
+    days_since: int | None = None
+    if latest and latest.published_at:
+        dt = _parse_iso(latest.published_at)
+        if dt:
+            days_since = max(0, (datetime.now(timezone.utc) - dt).days)
+    return ReleaseAnalytics(
+        total_releases_sampled=len(items),
+        latest_tag=latest.tag_name if latest else None,
+        latest_published_at=latest.published_at if latest else None,
+        days_since_last_release=days_since,
+        recent_releases=items,
+    )
+
+
+def build_engineering_insights(
+    overview: RepoOverview,
+    commits: CommitAnalytics,
+    contributors: ContributorAnalytics,
+    issues: IssueAnalytics,
+    prs: PullRequestAnalytics,
+    releases: ReleaseAnalytics,
+    docs: DocumentationReport,
+) -> list[RepoInsight]:
+    insights: list[RepoInsight] = []
+
+    avg_4w_from_12w = commits.commits_last_12_weeks / 3.0 if commits.commits_last_12_weeks > 0 else 0.0
+    if not commits.stats_pending:
+        if commits.commits_last_4_weeks > avg_4w_from_12w * 1.15 and commits.commits_last_4_weeks >= 8:
+            insights.append(
+                RepoInsight(
+                    id="velocity-accelerating",
+                    severity="positive",
+                    category="Velocity",
+                    title="Commit velocity is accelerating",
+                    summary=f"{commits.commits_last_4_weeks} commits in the last 4 weeks vs {avg_4w_from_12w:.1f}/4w 12-week baseline.",
+                )
+            )
+        elif commits.commits_last_4_weeks == 0 and not overview.archived:
+            insights.append(
+                RepoInsight(
+                    id="velocity-stalled",
+                    severity="advisory",
+                    category="Velocity",
+                    title="No commits recorded in the last 4 weeks",
+                    summary="Recent development activity has paused on the default branch.",
+                )
+            )
+
+    if contributors.bus_factor_50_percent == 1 and contributors.total_contributors_sampled > 1:
+        insights.append(
+            RepoInsight(
+                id="bus-factor-risk",
+                severity="risk",
+                category="Maintainers",
+                title="Single-maintainer concentration risk",
+                summary=f"Top contributor accounts for {contributors.top_contributor_share_percent}% of sampled commits (bus factor = 1).",
+            )
+        )
+    elif contributors.bus_factor_50_percent >= 4:
+        insights.append(
+            RepoInsight(
+                id="bus-factor-healthy",
+                severity="positive",
+                category="Maintainers",
+                title="Distributed contributor ownership",
+                summary=f"{contributors.bus_factor_50_percent} contributors share the top 50% of commit volume.",
+            )
+        )
+
+    if prs.median_merge_hours is not None:
+        if prs.median_merge_hours <= 48 and prs.merge_rate_percent >= 65:
+            insights.append(
+                RepoInsight(
+                    id="pr-fast",
+                    severity="positive",
+                    category="Pull Requests",
+                    title="Fast PR review & merge cycle",
+                    summary=f"{prs.merge_rate_percent}% merge rate with a median turnaround of {prs.median_merge_hours}h.",
+                )
+            )
+        elif prs.median_merge_hours > 168:
+            insights.append(
+                RepoInsight(
+                    id="pr-slow",
+                    severity="advisory",
+                    category="Pull Requests",
+                    title="Long PR merge turnaround",
+                    summary=f"Median time to merge is {prs.median_merge_hours}h across recent pull requests.",
+                )
+            )
+
+    if releases.latest_tag and releases.days_since_last_release is not None:
+        if releases.days_since_last_release <= 45:
+            insights.append(
+                RepoInsight(
+                    id="release-active",
+                    severity="positive",
+                    category="Releases",
+                    title=f"Active release cadence ({releases.latest_tag})",
+                    summary=f"Latest release published {releases.days_since_last_release} day(s) ago.",
+                )
+            )
+        elif releases.days_since_last_release > 180:
+            insights.append(
+                RepoInsight(
+                    id="release-stale",
+                    severity="advisory",
+                    category="Releases",
+                    title=f"No recent releases since {releases.latest_tag}",
+                    summary=f"Last tagged release was {releases.days_since_last_release} days ago.",
+                )
+            )
+
+    if docs.score < 60:
+        insights.append(
+            RepoInsight(
+                id="docs-gap",
+                severity="risk",
+                category="Governance",
+                title="Documentation & governance gaps",
+                summary=f"Documentation completeness scored {docs.score}/100; consider adding missing policy or guide files.",
+            )
+        )
+
+    return insights
+
+
 async def fetch_full_analytics(client: GitHubClient, owner: str, repo: str) -> FullRepoAnalytics:
     repo_raw = await client.get_json(f"/repos/{owner}/{repo}")
     if not repo_raw:
@@ -527,6 +673,7 @@ async def fetch_full_analytics(client: GitHubClient, owner: str, repo: str) -> F
         readme_text,
         root_contents,
         github_contents,
+        releases_raw,
     ) = await asyncio.gather(
         client.get_json(f"/repos/{owner}/{repo}/languages"),
         client.get_json(f"/repos/{owner}/{repo}/stats/commit_activity", retry_on_202=True),
@@ -537,6 +684,7 @@ async def fetch_full_analytics(client: GitHubClient, owner: str, repo: str) -> F
         client.get_text(f"/repos/{owner}/{repo}/readme"),
         client.get_json(f"/repos/{owner}/{repo}/contents"),
         client.get_json(f"/repos/{owner}/{repo}/contents/.github"),
+        client.get_json(f"/repos/{owner}/{repo}/releases", params={"per_page": 10}),
         return_exceptions=True,
     )
 
@@ -574,6 +722,7 @@ async def fetch_full_analytics(client: GitHubClient, owner: str, repo: str) -> F
     contributors = build_contributor_analytics(_safe(contributors_raw, []))
     issues = build_issue_analytics(_safe(issues_raw, []), overview.open_issues_count)
     prs = build_pr_analytics(_safe(prs_raw, []))
+    releases = build_release_analytics(_safe(releases_raw, []))
     docs = build_documentation_report(
         _safe(readme_text),
         _safe(root_contents, []),
@@ -581,6 +730,7 @@ async def fetch_full_analytics(client: GitHubClient, owner: str, repo: str) -> F
         overview.license_name,
     )
     health = compute_health_score(overview, commits, contributors, issues, prs, docs)
+    insights = build_engineering_insights(overview, commits, contributors, issues, prs, releases, docs)
 
     return FullRepoAnalytics(
         overview=overview,
@@ -589,6 +739,8 @@ async def fetch_full_analytics(client: GitHubClient, owner: str, repo: str) -> F
         contributors=contributors,
         issues=issues,
         pull_requests=prs,
+        releases=releases,
+        insights=insights,
         documentation=docs,
         health=health,
         rate_limit=client.last_rate_limit,

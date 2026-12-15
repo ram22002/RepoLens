@@ -19,7 +19,9 @@ import {
   RefreshCw,
   Scale,
   ShieldCheck,
+  Sparkles,
   Star,
+  Tag,
   Users,
   XCircle,
 } from "lucide-react";
@@ -51,6 +53,7 @@ export default function RepoAnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>("overview");
+  const [commitWeeks, setCommitWeeks] = useState<4 | 12 | 26>(26);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
   const loadAnalytics = useCallback(async () => {
@@ -102,7 +105,8 @@ export default function RepoAnalyticsPage() {
     );
   }
 
-  const { overview, languages, commits, contributors, issues, pull_requests, documentation, health, rate_limit, data_source } = data;
+  const { overview, languages, commits, contributors, issues, pull_requests, releases, insights, documentation, health, rate_limit, data_source } = data;
+  const visibleWeeklyCommits = commits.weekly_activity.slice(-commitWeeks);
 
   const tooltipStyle = {
     backgroundColor: "var(--surface)",
@@ -287,6 +291,40 @@ export default function RepoAnalyticsPage() {
         </div>
       </section>
 
+      {/* Engineering Insights Strip */}
+      {insights && insights.length > 0 && (
+        <section aria-label="Engineering Insights" className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <Sparkles className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+            <h2>Repository Intelligence & Insights</h2>
+          </div>
+          <div className="mt-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {insights.map((ins) => {
+              const badgeCls =
+                ins.severity === "positive"
+                  ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : ins.severity === "risk"
+                    ? "bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                    : "bg-amber-500/10 text-amber-700 dark:text-amber-300";
+              return (
+                <div key={ins.id} className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                      {ins.category}
+                    </span>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${badgeCls}`}>
+                      {ins.severity}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-sm font-semibold">{ins.title}</p>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">{ins.summary}</p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Tabs */}
       <div
         role="tablist"
@@ -323,16 +361,36 @@ export default function RepoAnalyticsPage() {
         <div className="space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-              <h2 className="text-base font-semibold">Weekly Commit Activity (26 Weeks)</h2>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                {commits.stats_pending
-                  ? "GitHub is currently computing commit statistics; refresh in a few seconds."
-                  : "Total commits per week across the default branch."}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold">Weekly Commit Activity ({commitWeeks} Weeks)</h2>
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                    {commits.stats_pending
+                      ? "GitHub is currently computing commit statistics; refresh in a few seconds."
+                      : "Total commits per week across the default branch."}
+                  </p>
+                </div>
+                <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--bg)] p-0.5 text-xs">
+                  {([4, 12, 26] as const).map((w) => (
+                    <button
+                      key={w}
+                      type="button"
+                      onClick={() => setCommitWeeks(w)}
+                      className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                        commitWeeks === w
+                          ? "bg-[var(--accent)] text-[var(--accent-fg)]"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {w}w
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="mt-4 h-64 w-full">
-                {commits.weekly_activity.length > 0 ? (
+                {visibleWeeklyCommits.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={commits.weekly_activity}>
+                    <AreaChart data={visibleWeeklyCommits}>
                       <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
                       <XAxis dataKey="week_start" tick={{ fontSize: 11 }} minTickGap={24} />
                       <YAxis tick={{ fontSize: 11 }} />
@@ -634,6 +692,50 @@ export default function RepoAnalyticsPage() {
               </div>
             )}
           </div>
+
+          {releases && (
+            <div className="lg:col-span-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold inline-flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+                  Recent Releases
+                </h2>
+                <span className="text-xs text-[var(--text-secondary)]">
+                  {releases.latest_tag
+                    ? `Latest: ${releases.latest_tag} (${releases.days_since_last_release ?? "?"}d ago)`
+                    : "No published releases"}
+                </span>
+              </div>
+              {releases.recent_releases.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {releases.recent_releases.slice(0, 6).map((rel) => (
+                    <a
+                      key={rel.tag_name}
+                      href={rel.html_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-lg border border-[var(--border)] p-3 hover:border-[var(--accent)] transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-semibold text-[var(--accent)]">
+                          {rel.tag_name}
+                        </span>
+                        {rel.prerelease && (
+                          <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                            Pre-release
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 truncate text-xs font-medium">{rel.name}</p>
+                      <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                        {rel.published_at.slice(0, 10)}
+                      </p>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
