@@ -92,6 +92,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  updateSavedNotes: (id: number, notes: string | null) =>
+    request<SavedRepository>(`/api/saved/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ notes }),
+    }),
   deleteSaved: (id: number) => request<void>(`/api/saved/${id}`, { method: "DELETE" }),
 
   getPreferences: () => request<UserPreference>("/api/preferences"),

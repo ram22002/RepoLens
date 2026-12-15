@@ -16,7 +16,9 @@ import {
   GitCompare,
   GitFork,
   GitPullRequest,
+  RefreshCw,
   Scale,
+  ShieldCheck,
   Star,
   Users,
   XCircle,
@@ -100,7 +102,15 @@ export default function RepoAnalyticsPage() {
     );
   }
 
-  const { overview, languages, commits, contributors, issues, pull_requests, documentation, health } = data;
+  const { overview, languages, commits, contributors, issues, pull_requests, documentation, health, rate_limit, data_source } = data;
+
+  const tooltipStyle = {
+    backgroundColor: "var(--surface)",
+    borderColor: "var(--border)",
+    borderRadius: "0.75rem",
+    color: "var(--text-primary)",
+    fontSize: "12px",
+  };
 
   return (
     <div className="space-y-6">
@@ -165,6 +175,20 @@ export default function RepoAnalyticsPage() {
 
           {/* Actions */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+              {data_source === "authenticated" ? "OAuth" : "Public"}
+              {rate_limit.remaining !== null ? ` · ${rate_limit.remaining}/${rate_limit.limit}` : ""}
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadAnalytics()}
+              aria-label="Refresh repository analytics"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold hover:bg-[var(--surface-muted)]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Refresh
+            </button>
             <button
               type="button"
               onClick={() => void handleSave()}
@@ -312,7 +336,7 @@ export default function RepoAnalyticsPage() {
                       <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
                       <XAxis dataKey="week_start" tick={{ fontSize: 11 }} minTickGap={24} />
                       <YAxis tick={{ fontSize: 11 }} />
-                      <Tooltip />
+                      <Tooltip contentStyle={tooltipStyle} />
                       <Area
                         type="monotone"
                         dataKey="commits"
@@ -342,7 +366,7 @@ export default function RepoAnalyticsPage() {
                       <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
                       <XAxis type="number" unit="%" tick={{ fontSize: 11 }} />
                       <YAxis type="category" dataKey="name" width={90} tick={{ fontSize: 11 }} />
-                      <Tooltip formatter={(val: number) => `${val}%`} />
+                      <Tooltip contentStyle={tooltipStyle} formatter={(val: number) => `${val}%`} />
                       <Bar dataKey="percentage" fill="#0ea5e9" radius={[0, 4, 4, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -592,6 +616,23 @@ export default function RepoAnalyticsPage() {
                 </div>
               ))}
             </div>
+            {documentation.readme_headings.length > 0 && (
+              <div className="pt-3 border-t border-[var(--border)]">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  Detected README Outline
+                </h3>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {documentation.readme_headings.slice(0, 10).map((h, i) => (
+                    <span
+                      key={`${h}-${i}`}
+                      className="rounded-md bg-[var(--surface-muted)] px-2 py-0.5 text-xs text-[var(--text-secondary)]"
+                    >
+                      {h}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

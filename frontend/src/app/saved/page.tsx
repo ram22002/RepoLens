@@ -13,6 +13,8 @@ export default function SavedPage() {
   const [items, setItems] = useState<SavedRepository[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
 
   const loadSaved = useCallback(async () => {
     if (!authenticated) return;
@@ -39,6 +41,16 @@ export default function SavedPage() {
       setItems((prev) => prev.filter((item) => item.id !== id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to remove repository");
+    }
+  };
+
+  const handleSaveNote = async (id: number) => {
+    try {
+      const updated = await api.updateSavedNotes(id, noteDraft.trim() || null);
+      setItems((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      setEditingId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update notes");
     }
   };
 
@@ -129,6 +141,51 @@ export default function SavedPage() {
                 <p className="mt-2 text-sm text-[var(--text-secondary)] line-clamp-2">
                   {repo.description || "No description"}
                 </p>
+                {editingId === repo.id ? (
+                  <div className="mt-3 space-y-2">
+                    <textarea
+                      value={noteDraft}
+                      onChange={(e) => setNoteDraft(e.target.value)}
+                      rows={2}
+                      placeholder="Add engineering notes..."
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 text-xs focus:border-[var(--accent)] focus:outline-none"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveNote(repo.id)}
+                        className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-fg)]"
+                      >
+                        Save note
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="rounded-md border border-[var(--border)] px-2.5 py-1 text-xs"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-3">
+                    {repo.notes && (
+                      <p className="rounded-lg bg-[var(--surface-muted)] p-2 text-xs text-[var(--text-secondary)]">
+                        {repo.notes}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(repo.id);
+                        setNoteDraft(repo.notes || "");
+                      }}
+                      className="mt-1.5 text-xs font-medium text-[var(--accent)] hover:underline"
+                    >
+                      {repo.notes ? "Edit note" : "+ Add note"}
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="mt-4 pt-3 border-t border-[var(--border)] flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{repo.language || "N/A"}</span>

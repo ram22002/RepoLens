@@ -149,7 +149,15 @@ function CompareContent() {
                   <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
                   <XAxis dataKey="name" tick={{ fontSize: 12 }} />
                   <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
-                  <Tooltip />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "var(--surface)",
+                      borderColor: "var(--border)",
+                      borderRadius: "0.75rem",
+                      color: "var(--text-primary)",
+                      fontSize: "12px",
+                    }}
+                  />
                   <Legend />
                   <Bar dataKey="Health Score" fill="#0ea5e9" radius={[4, 4, 0, 0]} />
                   <Bar dataKey="Docs Score" fill="#10b981" radius={[4, 4, 0, 0]} />
